@@ -1,52 +1,51 @@
 #!/usr/bin/env python3
-"""Balanced brackets checker.
+"""Balanced brackets, one verdict per line.
 
-Reads the single input file in /input (``<id>.in``) and writes
-``/output/<id>.out`` with one lowercase ``true``/``false`` line per
-input line, saying whether that line's brackets ``()[]{}`` are
-balanced and properly nested.  Every other character is ignored,
-wherever it stands.
+Input is the single ``<id>.in`` file under ``/input``; the answer goes
+to ``/output/<id>.out`` as one lowercase ``true`` or ``false`` line for
+every input line.
 
-Lines are separated by single LFs only: a vertical tab, form feed,
-U+0085, U+2028, U+2029 and friends are ordinary characters inside a
-line, never line breaks.  Working on raw bytes makes that automatic
-(and a byte-order mark, NUL bytes and look-alike brackets from other
-scripts can never be mistaken for one of the six ASCII brackets,
-because no byte of a multi-byte UTF-8 sequence equals an ASCII byte).
+Only the six ASCII bytes ``()[]{}`` matter.  Quotes, backslashes and
+comment markers do not hide a bracket, and everything else -- letters,
+angle brackets, emoji, a BOM, NUL bytes, look-alike brackets from other
+scripts -- is ignored.  A line holding no brackets, empty lines
+included, is balanced.
+
+Everything runs on raw bytes and lines are cut on LF (``\\n``) alone.
+That choice is deliberate: text-mode reading and ``str.splitlines``
+would also break on VT, FF, U+0085, U+2028 and U+2029, which here are
+ordinary characters inside a line.  Raw bytes also mean no byte of a
+multi-byte UTF-8 sequence can be mistaken for an ASCII bracket.
 """
 
 import os
 
-# Only these six bytes count.  Deleting every other byte with
-# bytes.translate runs in C and hands back just the brackets of a
-# line, so long lines of prose or code cost almost nothing in
-# Python-level work, and the stack loop below only ever sees
-# brackets (at most 40,000 of them on a line).
-_NON_BRACKETS = bytes(b for b in range(256) if b not in b"()[]{}")
-
 # Opener byte -> the closer byte that must match it.  The stack holds
-# expected closers, so a closer only has to compare against the top.
-# It is a plain list, never recursion, so a nest 10,800 deep is fine.
-_EXPECTED = {0x28: 0x29, 0x5B: 0x5D, 0x7B: 0x7D}  # ( -> )  [ -> ]  { -> }
+# expected closers, so a closer only compares against the top.
+_EXPECTED_CLOSER = {0x28: 0x29, 0x5B: 0x5D, 0x7B: 0x7D}  # ( -> )  [ -> ]  { -> }
+
+# Every byte except the six brackets.  bytes.translate deletes them in
+# C, so a long line of prose or code costs almost no Python-level work
+# and the stack loop below only ever sees brackets.
+_NON_BRACKETS = bytes(b for b in range(256) if b not in b"()[]{}")
 
 
 def is_balanced(line):
-    """True when the brackets in one line (bytes, no LF) are balanced."""
+    """Whether the brackets in one line (bytes, without its LF) nest."""
     brackets = line.translate(None, delete=_NON_BRACKETS)
     if len(brackets) % 2:
         return False
+    # A plain list as the stack, never recursion, so nesting tens of
+    # thousands deep cannot hit the interpreter recursion limit.
     stack = []
-    push = stack.append
-    pop = stack.pop
-    expected = _EXPECTED
     for byte in brackets:
-        closer = expected.get(byte)
+        closer = _EXPECTED_CLOSER.get(byte)
         if closer is not None:
-            push(closer)
+            stack.append(closer)
         elif stack and stack[-1] == byte:
-            pop()
+            stack.pop()
         else:
-            # A closer with nothing open, or kinds crossing: ([)]
+            # Closer with nothing open, or crossing kinds: ([)]
             return False
     return not stack
 
@@ -57,13 +56,13 @@ def solve(data):
         return b""
     lines = data.split(b"\n")
     if data.endswith(b"\n"):
-        # The trailing LF ends the last line; it does not start a new
-        # one.  Dropping only this final piece keeps genuinely empty
-        # lines intact, including an empty first or last line (a file
-        # ending in two LFs keeps one empty line at the end).
+        # A final LF terminates the last line instead of opening an
+        # extra one.  Removing only that last empty piece preserves
+        # real empty lines, e.g. a file ending in two LFs still has
+        # one empty line at the end, and an empty first line stays.
         lines.pop()
-    answers = [b"true" if is_balanced(line) else b"false" for line in lines]
-    return b"\n".join(answers) + b"\n"
+    verdicts = [b"true" if is_balanced(line) else b"false" for line in lines]
+    return b"\n".join(verdicts) + b"\n"
 
 
 def main():
